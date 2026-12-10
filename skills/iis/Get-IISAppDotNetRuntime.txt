@@ -1,0 +1,386 @@
+<#
+.SYNOPSIS
+    Read-only: which .NET runtime each IIS application on this server uses.
+
+.DESCRIPTION
+    Run on the IIS server in 64-bit Windows PowerShell 5.1 as administrator
+    (PowerShell ISE x64: paste into a new tab, press F5). Nothing is changed on the server.
+
+    Per IIS application (apps.csv):
+      PoolClr, Pool32Bit  the app pool's .NET CLR setting and bitness
+      Kind                ASP.NET Core (web.config <aspNetCore>), .NET Framework, or neither
+      Target, Requires    tfm and frameworks from <app>.runtimeconfig.json, or targetFramework from web.config
+      RollForward         the roll-forward policy used, and where it came from
+      Expected            ASP.NET Core: the installed version each framework resolves to under the
+                          documented roll-forward rules; .NET Framework: the installed 4.x or 3.5
+      Loaded              what the running worker process (or the app's own process) has loaded,
+                          read from its module paths; a note when nothing is running
+    Installed runtimes: installed-runtimes.csv. Both files go to a new folder on the Desktop.
+
+    Rules from (read 2026-12-10):
+      https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/web-config
+      https://learn.microsoft.com/en-us/dotnet/core/versions/selection
+      https://learn.microsoft.com/en-us/dotnet/framework/install/how-to-determine-which-versions-are-installed
+#>
+param(
+    [string] $OutputFolder = (Join-Path ([Environment]::GetFolderPath('Desktop')) "iis-dotnet-$env:COMPUTERNAME-$(Get-Date -Format yyyyMMdd-HHmm)"),
+    [bool]   $ReadRunningProcesses = $true    # $false: settings only, running processes are not looked at
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+function Get-NetFxName([int] $Release) {
+    # lowest Release value of each version, from Microsoft's table
+    $minimums = @(
+        @(533320, '4.8.1 or later'), @(528040, '4.8'), @(461808, '4.7.2'), @(461308, '4.7.1'), @(460798, '4.7'),
+        @(394802, '4.6.2'), @(394254, '4.6.1'), @(393295, '4.6'), @(379893, '4.5.2'), @(378675, '4.5.1'), @(378389, '4.5'))
+    foreach ($m in $minimums) { if ($Release -ge $m[0]) { return $m[1] } }
+    ''
+}
+
+function Resolve-FrameworkVersion([version] $Requested, [version[]] $Available, [string] $Policy) {
+    $ok        = @($Available | Where-Object { $_ -ge $Requested } | Sort-Object)
+    $sameMinor = @($ok | Where-Object { $_.Major -eq $Requested.Major -and $_.Minor -eq $Requested.Minor })
+    $sameMajor = @($ok | Where-Object { $_.Major -eq $Requested.Major })
+    switch ($Policy) {
+        'Disable'     { return ($ok | Where-Object { $_ -eq $Requested } | Select-Object -First 1) }
+        'LatestPatch' { return ($sameMinor | Select-Object -Last 1) }
+        'LatestMinor' { return ($sameMajor | Select-Object -Last 1) }
+        'LatestMajor' { return ($ok | Select-Object -Last 1) }
+        'Major' {
+            if ($sameMajor.Count) { return (Resolve-FrameworkVersion $Requested $Available 'Minor') }
+            $higher = @($ok | Where-Object { $_.Major -gt $Requested.Major })
+            if (-not $higher.Count) { return $null }
+            return ($higher | Where-Object { $_.Major -eq $higher[0].Major -and $_.Minor -eq $higher[0].Minor } | Select-Object -Last 1)
+        }
+        default {   # Minor, the default policy
+            if ($sameMinor.Count) { return ($sameMinor | Select-Object -Last 1) }
+            if (-not $sameMajor.Count) { return $null }
+            return ($sameMajor | Where-Object { $_.Minor -eq $sameMajor[0].Minor } | Select-Object -Last 1)
+        }
+    }
+}
+
+function Get-AncmSetting([xml] $Config) {
+    $node = $Config.SelectSingleNode("//*[local-name()='aspNetCore']")
+    if ($null -eq $node) { return $null }
+    $handler = $Config.SelectSingleNode("//*[local-name()='handlers']/*[local-name()='add'][starts-with(@modules,'AspNetCoreModule')]")
+    $roll = @($node.SelectNodes(".//*[local-name()='environmentVariable']") | Where-Object { $_.GetAttribute('name') -eq 'DOTNET_ROLL_FORWARD' })
+    $model = $node.GetAttribute('hostingModel').ToLowerInvariant()
+    [pscustomobject]@{
+        ProcessPath  = $node.GetAttribute('processPath')
+        Arguments    = $node.GetAttribute('arguments')
+        HostingModel = $(if ($model) { $model } else { 'outofprocess' })    # documented default when absent
+        Module       = $(if ($null -ne $handler) { $handler.GetAttribute('modules') } else { '' })
+        RollForward  = $(if ($roll.Count) { $roll[0].GetAttribute('value') } else { '' })
+    }
+}
+
+function Get-NetFxTarget([xml] $Config) {
+    $found = foreach ($name in 'compilation', 'httpRuntime') {
+        $node = $Config.SelectSingleNode("//*[local-name()='system.web']/*[local-name()='$name'][@targetFramework]")
+        if ($null -ne $node) { "$name $($node.GetAttribute('targetFramework'))" }
+    }
+    @($found) -join '; '
+}
+
+function Get-RuntimeConfigInfo($Json) {
+    $ro = $Json.runtimeOptions
+    $frameworks = @()
+    if ($null -ne $ro.framework)  { $frameworks += $ro.framework }
+    if ($null -ne $ro.frameworks) { $frameworks += $ro.frameworks }
+    $included = @()
+    if ($null -ne $ro.includedFrameworks) { $included += $ro.includedFrameworks }
+    [pscustomobject]@{ Tfm = "$($ro.tfm)"; RollForward = "$($ro.rollForward)"; Frameworks = $frameworks; Included = $included }
+}
+
+function Get-AppMainFile([string] $ProcessPath, [string] $Arguments) {
+    if ($ProcessPath -match '(^|\\)dotnet(\.exe)?$') {
+        if ($Arguments -match '"([^"]+\.dll)"|([^\s"]+\.dll)') { return "$($Matches[1])$($Matches[2])" }
+        return ''
+    }
+    if ($ProcessPath -match '\.exe$') { return $ProcessPath }
+    ''
+}
+
+function Join-AppPath([string] $Root, [string] $Path) {
+    if ([IO.Path]::IsPathRooted($Path)) { return $Path }
+    Join-Path $Root ($Path -replace '^\.[\\/]', '')
+}
+
+function Get-InstalledVersion([string] $DotnetRoot, [string] $Framework) {
+    $dir = Join-Path (Join-Path $DotnetRoot 'shared') $Framework
+    foreach ($d in @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) {
+        $v = $null
+        if ([version]::TryParse($d.Name, [ref] $v)) { $v }
+    }
+}
+
+function Get-PoolEnvValue($Pool, [string] $Name) {
+    try {
+        foreach ($e in $Pool.GetCollection('environmentVariables')) {
+            if ($e.GetAttributeValue('name') -eq $Name) { return "$($e.GetAttributeValue('value'))" }
+        }
+    } catch { return '' }   # app pool environment variables need IIS 10.0 or later
+    ''
+}
+
+function Get-FileVersion([string] $Path) {
+    try { "$((Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.ProductVersion)" } catch { 'version unknown' }
+}
+
+function Get-LoadedRuntime([string[]] $ModulePaths) {
+    $found = foreach ($p in $ModulePaths) {
+        if ($p -match '\\shared\\(Microsoft\.[^\\]+)\\([^\\]+)\\[^\\]+$') { "$($Matches[1]) $($Matches[2])" }
+        elseif ($p -match '\\(clr|mscorwks)\.dll$') { ".NET Framework CLR $(Get-FileVersion $p)" }
+        elseif ($p -match '\\coreclr\.dll$') { "coreclr $(Get-FileVersion $p) (self-contained, $(Split-Path $p -Parent))" }
+    }
+    @($found | Sort-Object -Unique)
+}
+
+function Get-ProcessRuntime([int] $ProcessId, [bool] $MayBe32Bit) {
+    if ($moduleCache.ContainsKey($ProcessId)) { return $moduleCache[$ProcessId] }
+    $info = [pscustomobject]@{ Runtimes = @(); Note = '' }
+    try {
+        $paths = @((Get-Process -Id $ProcessId -ErrorAction Stop).Modules | ForEach-Object { $_.FileName })
+        if ($MayBe32Bit -and -not ($paths -match '\\(coreclr|clr|mscorwks)\.dll$')) {
+            # a 64-bit process may not see a 32-bit one's modules (EnumProcessModules docs): ask 32-bit PowerShell
+            $ps32 = Join-Path $env:windir 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+            $paths += @(& $ps32 -NoProfile -NonInteractive -Command "(Get-Process -Id $ProcessId).Modules | ForEach-Object { `$_.FileName }" 2>$null)
+        }
+        $info.Runtimes = @(Get-LoadedRuntime $paths)
+        if (-not $info.Runtimes.Count) { $info.Note = "pid ${ProcessId}: no .NET runtime among its $($paths.Count) modules" }
+    } catch {
+        $info.Note = "pid ${ProcessId}: modules not readable ($($_.Exception.Message))"
+    }
+    $moduleCache[$ProcessId] = $info
+    $info
+}
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+$principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this as administrator: start PowerShell ISE with "Run as administrator".'
+}
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    throw 'Run this in 64-bit PowerShell: "Windows PowerShell ISE", not "Windows PowerShell ISE (x86)".'
+}
+$mwaPath = Join-Path $env:windir 'System32\inetsrv\Microsoft.Web.Administration.dll'
+if (-not (Test-Path -LiteralPath $mwaPath)) { throw "IIS management API not found: $mwaPath" }
+Add-Type -Path $mwaPath
+
+$server      = $env:COMPUTERNAME
+$installed   = New-Object System.Collections.Generic.List[object]
+$rows        = New-Object System.Collections.Generic.List[object]
+$moduleCache = @{}
+
+# ---------------------------------------------------------------------------
+# Installed runtimes
+# ---------------------------------------------------------------------------
+$netFx4 = ''
+$ndp4 = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
+if ($ndp4 -and $ndp4.Release) {
+    $netFx4 = Get-NetFxName $ndp4.Release
+    $installed.Add([pscustomobject]@{ Server = $server; Runtime = '.NET Framework'; Arch = ''; Version = $netFx4; Detail = "Release $($ndp4.Release), CLR 4"; Path = '' })
+}
+$ndp35 = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -ErrorAction SilentlyContinue
+$netFx35 = [bool]($ndp35 -and $ndp35.Install -eq 1)
+if ($netFx35) {
+    $installed.Add([pscustomobject]@{ Server = $server; Runtime = '.NET Framework'; Arch = ''; Version = "$($ndp35.Version)"; Detail = "3.5 SP$($ndp35.SP), CLR 2"; Path = '' })
+}
+$dotnetRoots = [ordered]@{ x64 = (Join-Path $env:ProgramFiles 'dotnet'); x86 = (Join-Path ${env:ProgramFiles(x86)} 'dotnet') }
+foreach ($arch in @($dotnetRoots.Keys)) {
+    foreach ($fw in @(Get-ChildItem -LiteralPath (Join-Path $dotnetRoots[$arch] 'shared') -Directory -ErrorAction SilentlyContinue)) {
+        foreach ($v in @(Get-ChildItem -LiteralPath $fw.FullName -Directory)) {
+            $installed.Add([pscustomobject]@{ Server = $server; Runtime = $fw.Name; Arch = $arch; Version = $v.Name; Detail = ''; Path = $v.FullName })
+        }
+    }
+}
+$machineRollForward = [Environment]::GetEnvironmentVariable('DOTNET_ROLL_FORWARD', 'Machine')
+
+# ---------------------------------------------------------------------------
+# IIS applications
+# ---------------------------------------------------------------------------
+$sm = New-Object Microsoft.Web.Administration.ServerManager
+try {
+    $workerPids = @{}    # app pool name -> worker process ids
+    $children   = @()    # processes started by the workers (out-of-process ASP.NET Core)
+    $liveNote   = ''
+    if ($ReadRunningProcesses) {
+        try {
+            foreach ($wp in $sm.WorkerProcesses) {
+                if (-not $workerPids.ContainsKey($wp.AppPoolName)) { $workerPids[$wp.AppPoolName] = @() }
+                $workerPids[$wp.AppPoolName] += [int] $wp.ProcessId
+            }
+            $allPids = @($workerPids.Values | ForEach-Object { $_ })
+            if ($allPids.Count) {
+                $children = @(Get-CimInstance -ClassName Win32_Process | Where-Object { $allPids -contains [int] $_.ParentProcessId })
+            }
+        } catch { $liveNote = "worker processes not readable: $($_.Exception.Message)" }
+    }
+
+    foreach ($site in $sm.Sites) {
+        foreach ($app in $site.Applications) {
+            $r = [ordered]@{
+                Server = $server; Site = $site.Name; App = $app.Path; AppPool = $app.ApplicationPoolName
+                PoolState = ''; PoolClr = ''; Pool32Bit = ''; Kind = ''; HostingModel = ''; Deployment = ''
+                Target = ''; Requires = ''; RollForward = ''; Expected = ''; Loaded = ''; Pids = ''
+                Evidence = ''; PhysicalPath = ''; Error = ''
+            }
+            $problems = @()
+            $is32 = $false; $processPath = ''; $isDotnet = $false; $main = ''
+
+            # --- settings ---
+            try {
+                $pool = $sm.ApplicationPools[$app.ApplicationPoolName]
+                if ($null -eq $pool) { throw "app pool '$($app.ApplicationPoolName)' not found" }
+                try { $r.PoolState = "$($pool.State)" } catch { $r.PoolState = 'unknown' }
+                $clr  = "$($pool.ManagedRuntimeVersion)"
+                $is32 = [bool] $pool.Enable32BitAppOnWin64
+                $r.PoolClr   = $(if ($clr) { $clr } else { 'No Managed Code' })
+                $r.Pool32Bit = $is32
+
+                $vdir = $app.VirtualDirectories | Where-Object { $_.Path -eq '/' } | Select-Object -First 1
+                $phys = [Environment]::ExpandEnvironmentVariables("$($vdir.PhysicalPath)")
+                $r.PhysicalPath = $phys
+
+                $config = $null
+                $webConfig = Join-Path $phys 'web.config'
+                if (Test-Path -LiteralPath $webConfig) {
+                    try {
+                        $config = New-Object System.Xml.XmlDocument
+                        $config.XmlResolver = $null
+                        $config.Load($webConfig)
+                    } catch { $config = $null; $problems += "web.config not readable: $($_.Exception.Message)" }
+                }
+                $ancm = $(if ($null -ne $config) { Get-AncmSetting $config } else { $null })
+
+                if ($null -ne $ancm) {
+                    $r.Kind = 'ASP.NET Core'
+                    $r.HostingModel = $ancm.HostingModel
+                    $r.Evidence = "web.config aspNetCore, module $($ancm.Module)"
+                    $processPath = [Environment]::ExpandEnvironmentVariables($ancm.ProcessPath)
+                    $isDotnet = $processPath -match '(^|\\)dotnet(\.exe)?$'
+                    $main = Get-AppMainFile $processPath $ancm.Arguments
+
+                    $runtimeConfig = ''
+                    if ($main) { $runtimeConfig = [IO.Path]::ChangeExtension((Join-AppPath $phys $main), '.runtimeconfig.json') }
+                    if (-not $runtimeConfig -or -not (Test-Path -LiteralPath $runtimeConfig)) {
+                        $found = @(Get-ChildItem -LiteralPath $phys -Filter '*.runtimeconfig.json' -File -ErrorAction SilentlyContinue |
+                                   Where-Object { $_.Name -notlike '*.runtimeconfig.dev.json' })
+                        $runtimeConfig = $(if ($found.Count -eq 1) { $found[0].FullName } else { '' })
+                    }
+                    # assumption: an in-process app uses the dotnet install of the worker's bitness
+                    $root = $(if ($r.HostingModel -eq 'inprocess' -and $is32) { $dotnetRoots['x86'] } else { $dotnetRoots['x64'] })
+                    if ($isDotnet -and [IO.Path]::IsPathRooted($processPath)) { $root = Split-Path $processPath -Parent }
+
+                    if ($runtimeConfig) {
+                        $rc = Get-RuntimeConfigInfo (Get-Content -LiteralPath $runtimeConfig -Raw | ConvertFrom-Json)
+                        $r.Target = $rc.Tfm
+                        if ($rc.Frameworks.Count) {
+                            $r.Deployment = 'framework-dependent'
+                            $r.Requires = @($rc.Frameworks | ForEach-Object { "$($_.name) $($_.version)" }) -join '; '
+                            # DOTNET_ROLL_FORWARD overrides runtimeconfig (docs); web.config over app pool over machine (partly assumed)
+                            $policy = 'Minor'; $source = 'default'
+                            if ($rc.RollForward) { $policy = $rc.RollForward; $source = 'runtimeconfig' }
+                            $poolRollForward = Get-PoolEnvValue $pool 'DOTNET_ROLL_FORWARD'
+                            if ($machineRollForward) { $policy = $machineRollForward; $source = 'machine DOTNET_ROLL_FORWARD' }
+                            if ($poolRollForward)    { $policy = $poolRollForward;    $source = 'app pool DOTNET_ROLL_FORWARD' }
+                            if ($ancm.RollForward)   { $policy = $ancm.RollForward;   $source = 'web.config DOTNET_ROLL_FORWARD' }
+                            $r.RollForward = "$policy ($source)"
+                            $resolved = foreach ($f in $rc.Frameworks) {
+                                $req = $null
+                                if (-not [version]::TryParse("$($f.version)", [ref] $req)) { "$($f.name) $($f.version): not computed"; continue }
+                                $got = Resolve-FrameworkVersion $req @(Get-InstalledVersion $root $f.name) $policy
+                                if ($got) { "$($f.name) $got" } else { "$($f.name) $($f.version): NO MATCH INSTALLED" }
+                            }
+                            $r.Expected = "$(@($resolved) -join '; ') [$root]"
+                        } else {
+                            $r.Deployment = 'self-contained'
+                            $bundled = @($rc.Included | ForEach-Object { "$($_.name) $($_.version)" })
+                            $r.Expected = $(if ($bundled.Count) { "bundled: $($bundled -join '; ')" } else { "bundled coreclr $(Get-FileVersion (Join-Path $phys 'coreclr.dll'))" })
+                        }
+                    } elseif (Test-Path -LiteralPath (Join-Path $phys 'coreclr.dll')) {
+                        $r.Deployment = 'self-contained'
+                        $r.Expected = "bundled coreclr $(Get-FileVersion (Join-Path $phys 'coreclr.dll'))"
+                    } else {
+                        $problems += 'no runtimeconfig.json found for the app'
+                    }
+                } elseif ($clr) {
+                    $evidence = @()
+                    if ($null -ne $config -and $null -ne $config.SelectSingleNode("//*[local-name()='system.web']")) { $evidence += 'web.config system.web' }
+                    if (Get-ChildItem -LiteralPath (Join-Path $phys 'bin') -Filter '*.dll' -File -ErrorAction SilentlyContinue | Select-Object -First 1) { $evidence += 'bin\*.dll' }
+                    $pages = @(Get-ChildItem -LiteralPath $phys -File -ErrorAction SilentlyContinue |
+                               Where-Object { $_.Extension -in '.aspx', '.asmx', '.svc', '.ashx', '.asax', '.cshtml', '.vbhtml' } |
+                               ForEach-Object { $_.Extension.ToLowerInvariant() } | Sort-Object -Unique)
+                    if ($pages.Count) { $evidence += ($pages -join ' ') }
+                    $r.Evidence = $evidence -join '; '
+                    $r.Kind = $(if ($evidence.Count) { '.NET Framework' } else { 'no .NET content found' })
+                    if ($null -ne $config) { $r.Target = Get-NetFxTarget $config }
+                    $r.Expected = switch ($clr) {
+                        'v4.0'  { if ($netFx4) { ".NET Framework $netFx4 (CLR 4)" } else { 'CLR 4 not found in the registry' } }
+                        'v2.0'  { if ($netFx35) { '.NET Framework 3.5 (CLR 2)' } else { '.NET Framework 3.5 not installed' } }
+                        default { "CLR $clr" }
+                    }
+                } else {
+                    $r.Kind = 'no managed code'
+                }
+            } catch { $problems += $_.Exception.Message }
+
+            # --- running processes ---
+            try {
+                if (-not $ReadRunningProcesses) { $r.Loaded = 'not read (switched off)' }
+                elseif (-not $r.Kind -or $r.Kind -eq 'no managed code') { $r.Loaded = '' }
+                elseif ($liveNote) { $r.Loaded = $liveNote }
+                else {
+                    $pids = @(if ($workerPids.ContainsKey($app.ApplicationPoolName)) { $workerPids[$app.ApplicationPoolName] })
+                    if (-not $pids.Count) { $r.Loaded = 'no running worker process' }
+                    else {
+                        $r.Pids = $pids -join ' '
+                        if ($r.HostingModel -eq 'outofprocess') {
+                            # the app runs in its own process, started by the worker from processPath
+                            $exeName = $(if ($isDotnet) { 'dotnet.exe' } else { Split-Path $processPath -Leaf })
+                            $dllName = $(if ($isDotnet -and $main) { Split-Path $main -Leaf } else { '' })
+                            $targets = @($children | Where-Object {
+                                ($pids -contains [int] $_.ParentProcessId) -and ($_.Name -eq $exeName) -and
+                                (-not $dllName -or "$($_.CommandLine)".IndexOf($dllName, [StringComparison]::OrdinalIgnoreCase) -ge 0) })
+                            $r.Pids += ' > ' + $(if ($targets.Count) { @($targets | ForEach-Object { $_.ProcessId }) -join ' ' } else { 'none' })
+                            $infos = @($targets | ForEach-Object { Get-ProcessRuntime ([int] $_.ProcessId) $true })
+                        } else {
+                            $infos = @($pids | ForEach-Object { Get-ProcessRuntime $_ $is32 })
+                        }
+                        $wantFramework = $r.Kind -ne 'ASP.NET Core'
+                        $runtimes = @($infos | ForEach-Object { $_.Runtimes } | Where-Object { ($_ -like '.NET Framework*') -eq $wantFramework } | Sort-Object -Unique)
+                        $notes    = @($infos | ForEach-Object { $_.Note } | Where-Object { $_ })
+                        if ($runtimes.Count)       { $r.Loaded = $runtimes -join '; ' }
+                        elseif ($notes.Count)      { $r.Loaded = $notes -join '; ' }
+                        elseif (-not $infos.Count) { $r.Loaded = 'app process not running' }
+                        else                       { $r.Loaded = 'no matching runtime in its modules' }
+                    }
+                }
+            } catch { $problems += "running processes: $($_.Exception.Message)" }
+
+            $r.Error = $problems -join '; '
+            $rows.Add([pscustomobject] $r)
+        }
+    }
+} finally {
+    $sm.Dispose()
+}
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+New-Item -ItemType Directory -Path $OutputFolder -Force | Out-Null
+$rows      | Export-Csv -LiteralPath (Join-Path $OutputFolder 'apps.csv') -NoTypeInformation -Encoding UTF8
+$installed | Export-Csv -LiteralPath (Join-Path $OutputFolder 'installed-runtimes.csv') -NoTypeInformation -Encoding UTF8
+
+Write-Host "`n=== Installed on $server ==="
+$installed | Format-Table Runtime, Arch, Version, Detail -AutoSize | Out-String -Width 250 | Write-Host
+Write-Host '=== IIS applications ==='
+$rows | Format-Table Site, App, AppPool, Kind, Expected, Loaded -AutoSize -Wrap | Out-String -Width 250 | Write-Host
+Write-Host ("Applications: {0}, with an Error entry: {1}" -f $rows.Count, @($rows | Where-Object { $_.Error }).Count)
+Write-Host "Saved to $OutputFolder"
