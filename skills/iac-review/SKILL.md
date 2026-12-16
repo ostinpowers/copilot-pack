@@ -1,26 +1,33 @@
 ---
 name: iac-review
-description: "Reviews a Terraform plan, Bicep what-if or CloudFormation change set before it is applied: what is created, changed, replaced or destroyed, and what is risky. Use before any apply or deploy."
+description: "Examines the preview of a change before a deployment: the output of `terraform plan`, a Bicep what-if or a CloudFormation change set. It shows the resources that the change adds, changes, replaces or deletes, and the risks. Use before `terraform apply` or a deployment."
 ---
 
-# Review before apply
+# Examine the preview before a change
 
 ## Steps
 
-1. Produce the preview, applying nothing:
+1. Make the preview. Do not change a resource:
    - Terraform: `terraform plan -out=tfplan`, then `terraform show -no-color tfplan`.
    - Bicep: `az deployment group what-if --resource-group <group> --template-file <file>`.
    - CloudFormation: `aws cloudformation create-change-set ...`, then
      `aws cloudformation describe-change-set ...`.
-2. Read it filtered, not whole: the lines that destroy, replace (`-/+`,
-   `forces replacement`) or change access.
-3. Report in four groups: destroyed or replaced; security (roles,
-   policies, network rules, public access); data (databases, storage,
-   keys); everything else, counted.
-4. Flag drift and anything outside the change that was asked for.
-5. Apply only after the user's yes, and only the reviewed plan
-   (`terraform apply tfplan`).
+2. Filter the preview before you read it. Read the lines that delete or
+   replace a resource (`-/+`, `forces replacement`), and the lines that
+   change access.
+3. Give the owner the changes in four groups:
+   - the resources that the change deletes or replaces
+   - access: permissions, policies, firewall rules, and access from the
+     internet
+   - data: databases, disks, storage accounts, S3 and keys (Key Vault,
+     KMS)
+   - the number of the other changes.
+4. Tell the owner about drift, and about each change that is not in the
+   request.
+5. Apply the change only after the approval of the owner. For Terraform,
+   apply only the file that the owner examined: `terraform apply tfplan`.
 
 ## Done when
 
-- The user has the four groups, and nothing was applied without their yes.
+- The owner has the four groups. You applied no change without the
+  approval of the owner.

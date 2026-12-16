@@ -1,36 +1,47 @@
 ---
 name: handoff
-description: "Writes a handoff at the end of a task: what was done, what is left, what comes next, what is unverified, how to resume. Use when wrapping up a task, before a new chat, or when asked for a handoff."
+description: "Writes a handoff at the end of a task or a day: Done, Left, Next, Unverified and Resume. Use before a new chat, or for 'handoff', 'wrap up', 'next session' or 'where we are'."
 ---
 
 # Handoff
 
-Leave the task so that a new chat, with none of this one's memory, can carry
-on. A long chat buries its early decisions, and a new one is cheaper.
+Write the condition of the task for a new chat. The new chat does not have
+the memory of this chat, but it must continue the task. In a long chat, the
+agent can ignore the decisions from the start of the chat. A new chat also
+sends less text with each request.
 
 ## Steps
 
-1. Collect the facts from the project, not from memory:
-   - `git status --short`: what changed and is not committed, and any stray file.
-   - `git log --oneline` back to where this task began: its commits.
-   - The last test or check run, and its result.
-2. Write the handoff in this shape, every line specific:
+1. Get the facts from the project, not from your memory:
+   - `git status --short`: the changes that are not committed, and the new
+     files that are not in git (`??`).
+   - `git log --oneline`, back to the first commit of this task: its
+     commits.
+   - The last run of the tests or the checks, and its result.
+2. Write the handoff in this format. In each line, give the file, the
+   command and the number:
 
    ```
    Handoff, <date>: <the task>
-   Done: <what, with commit hashes>
-   Left: <what is not done of this task>
-   Next: <the steps, in dependency order>
-   Unverified: <what was not checked, and why>
+   Done: <the work that is done, with the commit hashes>
+   Left: <the work of this task that is not done>
+   Next: <the steps, in the sequence of their dependencies>
+   Unverified: <the items that you did not examine, and the cause>
    Resume: <the first file to read and the first command to run>
    ```
 
-3. Put it where the project keeps its state, in that file's own format: its
-   TODO, plan or progress notes. A project with none gets no new file: give
-   the handoff in the chat, for the user to paste into the next one.
-4. Asked for by the user, a handoff is its own yes to update those files and
-   nothing else. Thought of by you, it is a suggestion: offer it, then wait.
+   Keep it shorter than approximately 2,000 tokens (8,000 bytes). The
+   number of its tokens must be less than the number of tokens of the chat
+   that it replaces.
+
+3. Write it in the file where the project keeps its status: its TODO, its
+   plan or its notes. Use the format of that file. If the project has none
+   of these files, give the handoff in the chat. Do not make a new file.
+   The owner pastes it into the next chat.
+4. If the owner tells you to write a handoff, this is the approval to
+   change these files, and no other file. If the owner did not tell you,
+   recommend a handoff. Then wait for the approval of the owner.
 
 ## Done when
 
-- A new chat could start from the handoff without reading this one.
+- A new chat can continue the task from the handoff only.

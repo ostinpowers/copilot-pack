@@ -1,18 +1,21 @@
-// Merge into VS Code's user settings (Windows: %APPDATA%\Code\User\settings.json;
-// macOS: ~/Library/Application Support/Code/User/settings.json). Never replace the file.
-// Each key's reason is in GUIDE.md, Settings.
+// Add these settings to the user settings of VS Code. Do not replace the file. On Windows, the file
+// is %APPDATA%\Code\User\settings.json. On macOS, it is ~/Library/Application Support/Code/User/settings.json.
+// GUIDE.md, Settings, gives the cause of each setting.
 {
-  // Lets this repository install as a plugin (Chat: Install Plugin from Source).
+  // With this setting, VS Code can install this repository as a plug-in (Chat: Install Plugin from Source).
   "chat.plugins.enabled": true,
-  // Shortens long terminal output before the model reads it (preview).
+  // The output of the terminal is shorter before the model reads it (preview).
   "chat.tools.compressOutput.enabled": true,
-  // Summarises a long chat instead of failing at the context limit (on by default).
+  // When a chat is too long, the tool makes a summary of it, and the chat does not stop with an
+  // error. The default value is on.
   "github.copilot.chat.summarizeAgentConversationHistory.enabled": true,
-  // Custom agents in Copilot harness sessions.
+  // With this setting, the Copilot harness can use your agents, for example the agents of this repository.
   "github.copilot.chat.cli.customAgents.enabled": true,
-  // Tokens, tool calls and cache hits per session, in Agent Debug Logs. Turn off once measured.
+  // Agent Debug Logs shows the tokens, the functions that the agent used, and the tokens from the
+  // cache, for each chat. Disable it after the measurement.
   "chat.agentHost.agentDebugLog.enabled": true,
-  // Read-only commands run without asking; everything else still asks. User settings only.
+  // The commands that agree with these entries run without a request for approval. The other
+  // commands wait for approval. Copilot reads this setting only from the User settings.
   "chat.tools.terminal.autoApprove": {
     "/^git (status|log|diff|show|branch)\\b/": true,
     "/^(Get-ChildItem|Get-Content|Get-Item|Select-String|Test-Path)\\b/": true,
@@ -20,7 +23,8 @@
     "/^aws sts get-caller-identity\\b/": true,
     "/^az account show\\b/": true
   },
-  // Generated, dependency and state files out of search, which counts toward the context.
+  // When the agent finds text in files, that text is part of the context. Thus, the results do not
+  // give the files that programs make, the dependencies and the files *.tfstate.
   "search.exclude": {
     "**/.terraform": true,
     "**/*.tfstate*": true,

@@ -2,6 +2,6 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "copilot-pack",
   "version": "1.0.0",
-  "description": "Skills and agents that keep GitHub Copilot in VS Code fast and frugal: token audits, read-only cloud checks, server changes with a rollback, infrastructure plan reviews, handoffs.",
+  "description": "Skills and agents for GitHub Copilot in VS Code. They make Copilot fast, and they decrease the number of tokens that it uses. The skills are token-audit, cloud-read-first, server-change, iac-review, handoff, official-docs and finish-change.",
   "keywords": ["copilot", "vscode", "tokens", "aws", "azure", "powershell", "terraform"]
 }

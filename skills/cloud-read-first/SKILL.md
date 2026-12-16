@@ -1,26 +1,34 @@
 ---
 name: cloud-read-first
-description: "Looks into AWS or Azure with read-only CLI calls, confirming account, subscription and region first, and keeps output short. Use before any cloud change, or when asked what exists or why."
+description: "Examines AWS or Azure with read-only CLI commands. First it finds the account or the subscription and the region, and it keeps the output short. Use before a change on AWS or Azure, or for a request about their resources."
 ---
 
-# Cloud, read first
+# AWS and Azure: read first
 
 ## Steps
 
-1. Who and where, said before anything else:
+1. First, find the account and the region (AWS), or the subscription
+   (Azure):
    - AWS: `aws sts get-caller-identity` and `aws configure get region`.
    - Azure: `az account show --query "{name:name, id:id}" -o table`.
-2. Read only: describe, list, show, get. Narrow every call to a resource
-   group, a tag or a name; select fields with `--query`; print with
-   `-o table` or `--output text`; cap lists with `--max-items`.
-3. Filter a large result before reading it; never bring a whole JSON listing
+
+   Give them to the owner before the other commands. For this step, do not
+   wait for the approval of the owner.
+2. Use only the commands that read, for example `describe`, `list`, `show`
+   and `get`.
+3. Make each command read only one resource group, one tag or one name. Select
+   the fields with `--query`. Show the output with `-o table`, or with
+   `--output text` (AWS) or `-o tsv` (Azure). Use `--max-items` to make the
+   lists shorter.
+4. Filter a large result before you read it. Do not put a full JSON list
    into the chat.
-4. A change (create, update, delete, start, stop, scale, tag) becomes a plan
-   for the user, with its rollback and its cost; it runs only after their yes.
-5. Keys, connection strings and tokens stay unprinted: refer to the vault
-   entry instead (Key Vault, Secrets Manager).
+5. For a change (for example `create`, `update`, `delete`, `start`, `stop`,
+   `scale` or `tag`), give the owner a procedure. Give its rollback and its
+   price. Make the change only after the approval of the owner.
+6. Do not show keys, connection strings or tokens. Give the name of the
+   secret in Azure Key Vault or in AWS Secrets Manager.
 
 ## Done when
 
-- The answer names the account or subscription and region it came from, and
-  quotes the commands that gave it.
+- The message gives the account or the subscription, and the region, of the
+  information. It gives each command that you used, word for word.

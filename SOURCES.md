@@ -1,8 +1,8 @@
 # Sources
 
-Every rule in this pack names its source by ID, as `[S4]`. All were read on
-2026-11-22. Copilot changes month by month: read a page again before relying
-on an old rule.
+Each rule in this repository gives the ID of its source, for example `[S4]`.
+The date when an agent read the pages: 2026-11-22. Copilot changes each
+month. Before you use a rule, read its page again.
 
 ## VS Code
 
@@ -36,7 +36,7 @@ on an old rule.
 - **S22** GitHub MCP server: https://github.com/github/github-mcp-server (README,
   docs/remote-server.md, docs/policies-and-governance.md)
 
-## Anthropic and the skills standard
+## Anthropic and Agent Skills
 
 - **S23** Prompting Claude: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices,
   https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5,
@@ -45,17 +45,19 @@ on an old rule.
 - **S25** Agent Skills specification: https://agentskills.io/specification
 - **S26** Claude Code costs: https://code.claude.com/docs/en/costs
 
-## Not verified
+## Items without evidence
 
-- No page states the Windows path of `~/.copilot` for instructions, skills
-  and agents. The docs say `~` is the home folder, and give
-  `%USERPROFILE%\.copilot\hooks\` for hooks; this pack uses
-  `%USERPROFILE%\.copilot\` for all of them [S2, S16].
-- Which shell the Copilot harness uses on Windows (PowerShell 7 or Windows
-  PowerShell 5.1) is not stated.
-- The VS Code profile's prompts folder on Windows, `%APPDATA%\Code\User\prompts\`,
-  is taken from where VS Code keeps its user settings; no page names it.
-- Exactly what `github.copilot.chat.cli.customAgents.enabled` turns on is not
-  stated beyond "custom agents in Copilot harness sessions" [S11].
-- Model IDs for a custom agent's `model` field come from the editor's
-  completions; the docs give no list [S5].
+- No page gives the Windows path of `~/.copilot` for the instruction files,
+  the skills and the agents. The documents give `~` as the folder of the
+  user account. For hooks, they give `%USERPROFILE%\.copilot\hooks\`. This
+  repository uses `%USERPROFILE%\.copilot\` for all of them [S2, S16].
+- No page gives the shell that the Copilot harness uses on Windows:
+  PowerShell 7 or Windows PowerShell 5.1.
+- No page gives the `prompts` folder of the VS Code profile on Windows.
+  This repository uses `%APPDATA%\Code\User\prompts\`, because VS Code keeps
+  the User settings in `%APPDATA%\Code\User\`.
+- For `github.copilot.chat.cli.customAgents.enabled`, the pages give only
+  "custom agents in Copilot harness sessions" [S11]. They do not give all
+  the functions that it enables.
+- The documents give no list of the model IDs for the field `model` of an
+  agent [S5]. VS Code shows them when you type the value.

@@ -1,0 +1,13 @@
+// The settings of this project. When the agent finds text in files, that text is part of the
+// context. Thus, the results do not give the files that programs make, the dependencies and the
+// files *.tfstate.
+{
+  "search.exclude": {
+    "**/.terraform": true,
+    "**/*.tfstate*": true,
+    "**/node_modules": true,
+    "**/.venv": true,
+    "**/obj": true,
+    "**/dist": true
+  }
+}
