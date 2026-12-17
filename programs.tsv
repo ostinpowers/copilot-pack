@@ -1,6 +1,6 @@
 # The AI programs that install.sh sets, and their items.
 # The columns have one tab between them. "-" is an empty field. A line that starts with "#" is a comment.
-# os: mac (the rows for Windows come with install.ps1).
+# os: mac (the rows for Windows come with install.ps1). id: the folder of the program in the folder of --with.
 # program: the name that the script shows. app: the app in /Applications or ~/Applications ("|" between the names).
 # command: the command in PATH. item: text, skills, agents, hook, settings or mcp.
 # from: the file or the folder in this repository. to: the file, the folder or the model that the script writes.
@@ -11,22 +11,22 @@
 # mode block: the text between the copilot-pack lines. mode merge: only the settings that are not there.
 # mode ollama: a new model. mode manual: the clipboard and the steps. mode zip: a .zip for each skill and the steps.
 # source: the page of the vendor, and the date when the agent read it.
-os	program	app	command	item	from	to	mode	source
-mac	VS Code	Visual Studio Code.app	code	text	templates/user/instructions/owner.instructions.md	{COPILOT_HOME}/instructions/copilot-pack.instructions.md	link	code.visualstudio.com/docs/agents/reference/custom-instructions-reference (2026-12-17)
-mac	VS Code	Visual Studio Code.app	code	skills	skills	{COPILOT_HOME}/skills	each	code.visualstudio.com/docs/agents/reference/agent-skills-reference (2026-12-17)
-mac	VS Code	Visual Studio Code.app	code	agents	com.github.copilot/agents	{COPILOT_HOME}/agents	each	code.visualstudio.com/docs/agents/reference/custom-agent-file-reference (2026-12-17)
-mac	VS Code	Visual Studio Code.app	code	hook	templates/user/hooks/guard.json	{COPILOT_HOME}/hooks/guard.json	link	code.visualstudio.com/docs/agent-customization/hooks (2026-12-17)
-mac	VS Code	Visual Studio Code.app	code	settings	templates/user/settings.json	~/Library/Application Support/Code/User/settings.json	merge	code.visualstudio.com/docs/configure/settings (2026-12-17)
-mac	VS Code	Visual Studio Code.app	code	mcp	templates/user/mcp-config.json	{COPILOT_HOME}/mcp-config.json	merge	code.visualstudio.com/docs/agents/reference/mcp-configuration (2026-12-17)
-mac	Claude Code	-	claude	text	templates/user/instructions/owner.instructions.md	{CLAUDE_CONFIG_DIR}/CLAUDE.md	block	code.claude.com/docs/en/memory (2026-12-17)
-mac	Claude Code	-	claude	skills	skills	{CLAUDE_CONFIG_DIR}/skills	each	code.claude.com/docs/en/skills (2026-12-17)
-mac	Codex	-	codex	text	templates/user/instructions/owner.instructions.md	{CODEX_HOME}/AGENTS.md	block	developers.openai.com/codex/guides/agents-md (2026-12-17)
-mac	Codex	-	codex	skills	skills	~/.agents/skills	each	developers.openai.com/codex/skills (2026-12-17)
-mac	Gemini CLI	-	gemini	text	templates/user/instructions/owner.instructions.md	~/.gemini/GEMINI.md	block	geminicli.com/docs/cli/gemini-md (2026-12-17)
-mac	Gemini CLI	-	gemini	skills	skills	~/.agents/skills	each	geminicli.com/docs/cli/skills (2026-12-17)
-mac	Antigravity	Antigravity.app|Antigravity IDE.app	agy	text	templates/user/instructions/owner.instructions.md	~/.gemini/GEMINI.md	block	antigravity.google/docs/rules (2026-12-17)
-mac	Antigravity	Antigravity.app|Antigravity IDE.app	agy	skills	skills	~/.gemini/config/skills	each	antigravity.google/docs/skills (2026-12-17); the app names are from the names of its .dmg files
-mac	Ollama	Ollama.app	ollama	text	templates/user/instructions/owner.instructions.md	copilot-pack	ollama	docs.ollama.com/modelfile (2026-12-17)
-mac	ChatGPT	ChatGPT.app	-	text	templates/user/instructions/owner.instructions.md	Settings > Personalization > Custom instructions > ChatGPT > ChatGPT instructions > Save	manual	help.openai.com/en/articles/8096356 (2026-12-17)
-mac	Claude	Claude.app	-	text	templates/user/instructions/owner.instructions.md	Settings > Your Claude > Instructions	manual	support.claude.com/en/articles/10185728 (2026-12-17)
-mac	Claude	Claude.app	-	skills	skills	Settings > Capabilities > Code execution and file creation (on), then Plugins > Add > Upload plugin	zip	support.claude.com/en/articles/12512180 (2026-12-17)
+os	id	program	app	command	item	from	to	mode	source
+mac	vscode	VS Code	Visual Studio Code.app	code	text	templates/user/instructions/owner.instructions.md	{COPILOT_HOME}/instructions/copilot-pack.instructions.md	link	code.visualstudio.com/docs/agents/reference/custom-instructions-reference (2026-12-17)
+mac	vscode	VS Code	Visual Studio Code.app	code	skills	skills	{COPILOT_HOME}/skills	each	code.visualstudio.com/docs/agents/reference/agent-skills-reference (2026-12-17)
+mac	vscode	VS Code	Visual Studio Code.app	code	agents	com.github.copilot/agents	{COPILOT_HOME}/agents	each	code.visualstudio.com/docs/agents/reference/custom-agent-file-reference (2026-12-17)
+mac	vscode	VS Code	Visual Studio Code.app	code	hook	templates/user/hooks/guard.json	{COPILOT_HOME}/hooks/guard.json	link	code.visualstudio.com/docs/agent-customization/hooks (2026-12-17)
+mac	vscode	VS Code	Visual Studio Code.app	code	settings	templates/user/settings.json	~/Library/Application Support/Code/User/settings.json	merge	code.visualstudio.com/docs/configure/settings (2026-12-17)
+mac	vscode	VS Code	Visual Studio Code.app	code	mcp	templates/user/mcp-config.json	{COPILOT_HOME}/mcp-config.json	merge	code.visualstudio.com/docs/agents/reference/mcp-configuration (2026-12-17)
+mac	claude-code	Claude Code	-	claude	text	templates/user/instructions/owner.instructions.md	{CLAUDE_CONFIG_DIR}/CLAUDE.md	block	code.claude.com/docs/en/memory (2026-12-17)
+mac	claude-code	Claude Code	-	claude	skills	skills	{CLAUDE_CONFIG_DIR}/skills	each	code.claude.com/docs/en/skills (2026-12-17)
+mac	codex	Codex	-	codex	text	templates/user/instructions/owner.instructions.md	{CODEX_HOME}/AGENTS.md	block	developers.openai.com/codex/guides/agents-md (2026-12-17)
+mac	codex	Codex	-	codex	skills	skills	~/.agents/skills	each	developers.openai.com/codex/skills (2026-12-17)
+mac	gemini-cli	Gemini CLI	-	gemini	text	templates/user/instructions/owner.instructions.md	~/.gemini/GEMINI.md	block	geminicli.com/docs/cli/gemini-md (2026-12-17)
+mac	gemini-cli	Gemini CLI	-	gemini	skills	skills	~/.agents/skills	each	geminicli.com/docs/cli/skills (2026-12-17)
+mac	antigravity	Antigravity	Antigravity.app|Antigravity IDE.app	agy	text	templates/user/instructions/owner.instructions.md	~/.gemini/GEMINI.md	block	antigravity.google/docs/rules (2026-12-17)
+mac	antigravity	Antigravity	Antigravity.app|Antigravity IDE.app	agy	skills	skills	~/.gemini/config/skills	each	antigravity.google/docs/skills (2026-12-17); the app names are from the names of its .dmg files
+mac	ollama	Ollama	Ollama.app	ollama	text	templates/user/instructions/owner.instructions.md	copilot-pack	ollama	docs.ollama.com/modelfile (2026-12-17)
+mac	chatgpt	ChatGPT	ChatGPT.app	-	text	templates/user/instructions/owner.instructions.md	Settings > Personalization > Custom instructions > ChatGPT > ChatGPT instructions > Save	manual	help.openai.com/en/articles/8096356 (2026-12-17)
+mac	claude	Claude	Claude.app	-	text	templates/user/instructions/owner.instructions.md	Settings > Your Claude > Instructions	manual	support.claude.com/en/articles/10185728 (2026-12-17)
+mac	claude	Claude	Claude.app	-	skills	skills	Settings > Capabilities > Code execution and file creation (on), then Plugins > Add > Upload plugin	zip	support.claude.com/en/articles/12512180 (2026-12-17)
