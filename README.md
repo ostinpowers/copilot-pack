@@ -6,6 +6,10 @@ the number of tokens that it uses. They are for Claude Opus 5.5. Your
 Copilot license or a policy of your organization can disable some of them.
 Apply only the items that they let you use. The other items stay correct.
 
+On macOS, install.sh also gives the instruction file and the skills to
+other AI programs: Claude Code, Codex, Gemini CLI, Antigravity, Ollama,
+ChatGPT and Claude.
+
 - [GUIDE.md](GUIDE.md): each type of file and setting that changes how
   Copilot operates, the tokens that it uses, and how to decrease them. Each
   rule has its source.
@@ -26,6 +30,8 @@ com.github.copilot/agents/     researcher (low "effort") and implementer: short 
 templates/user/                your files: the instruction file, settings.json, mcp-config.json, hooks/
 templates/project/             the first files for a project with AWS, Azure, Linux servers or Windows servers:
                                .github/copilot-instructions.md, .github/instructions/, .vscode/settings.json
+install.sh                     sets the AI programs of a Mac with the files of this repository
+programs.tsv                   the programs that install.sh sets, their folders and the pages of their vendors
 ```
 
 ## Push it to GitHub
@@ -44,6 +50,78 @@ You can also make an empty repository on github.com. Select "Public" for it.
 Then run `git remote add origin https://github.com/<you>/<repo>.git`
 and `git push -u origin main`. After that, replace `<you>/<repo>` in
 [PROMPT.md](PROMPT.md) with the name of the repository.
+
+## Use it on a Mac: install.sh
+
+Use this method first on macOS. The script finds the AI programs of the
+Mac. Then it puts the files of this repository in the folders of each
+program. It changes a file only after your yes.
+
+1. Clone the repository, and open its folder in Terminal:
+
+   ```
+   git clone https://github.com/<you>/<repo>.git
+   cd <repo>
+   ```
+
+2. See the plan. `--check` changes nothing:
+
+   ```
+   ./install.sh --check
+   ```
+
+3. Run the script. It shows the plan again, and it waits for `y`:
+
+   ```
+   ./install.sh
+   ```
+
+The script finds each program of programs.tsv by its app in /Applications
+or ~/Applications, or by its command in PATH. It sets only the programs
+that it finds:
+
+- **VS Code:** in ~/.copilot, it puts links to the instruction file, the
+  skills, the agents and the hook. It adds the settings of
+  templates/user/settings.json and templates/user/mcp-config.json that your
+  files do not have. Your lines and your comments stay.
+- **Claude Code, Codex, Gemini CLI and Antigravity:** the script writes the
+  text of the instruction file in CLAUDE.md, AGENTS.md or GEMINI.md. It
+  writes it between the lines `<!-- copilot-pack start -->` and
+  `<!-- copilot-pack end -->`. Your text that is not between these lines
+  stays. Each skill gets a link in the folder of the program.
+- **Ollama:** a new model, copilot-pack, with the instruction file as its
+  SYSTEM. The script shows the models of Ollama, and you select the model
+  for FROM. Ollama must run, and it must have a model. The script does not
+  start Ollama.
+- **ChatGPT and Claude, the apps:** your account keeps their instructions.
+  Thus, the script puts the text on the clipboard, and it shows where to
+  paste it. For Claude, it also makes a .zip file for each skill in
+  ~/.copilot-pack/zips/claude, and it shows how to upload it. The script
+  shows these steps again only when the text changes. ChatGPT Free and Go
+  keep only 1,500 characters.
+
+Before the script changes a file, it copies the file to a folder in
+~/.copilot-pack/backup (one folder for each run). The script does not
+change a file or a folder with the same name that it did not write. The
+plan shows it as `keep`. If ~/.codex/AGENTS.override.md has text, Codex
+reads it and not AGENTS.md. The script tells you, and it does not change
+that file. The script uses $COPILOT_HOME, $CLAUDE_CONFIG_DIR and
+$CODEX_HOME if they have a value.
+
+Each run does `git pull --ff-only` first. The script also writes the hook
+.git/hooks/post-merge in the clone. After a `git pull` in a terminal, the
+hook shows the changed files and the plan. Then it waits for your yes. If
+`core.hooksPath` has a value, Git does not run this hook. Then run
+./install.sh after each pull.
+
+`--with <folder>` gives your own files. A file in
+`<folder>/instructions/<id>/` replaces the instruction file for that
+program, and `<folder>/skills/<name>/` replaces the skill with the same
+name. The column `id` of programs.tsv gives the names of the programs.
+
+On Linux, the script stops. In WSL, it tells you to use install.ps1 in
+PowerShell. At this time, this repository has no install.ps1. On Windows,
+use the methods below.
 
 ## Use it on a Windows laptop
 
@@ -69,7 +147,7 @@ Select the first method that your policies let you use.
    Then add the settings of `templates\user\settings.json` to
    `%APPDATA%\Code\User\settings.json`.
 
-On macOS, do the same steps with `~/.copilot/` and
+On macOS without install.sh, do the same steps with `~/.copilot/` and
 `~/Library/Application Support/Code/User/settings.json`.
 
 ## Make sure that it operates
