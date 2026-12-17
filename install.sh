@@ -51,6 +51,17 @@ expand() {
 }
 
 hash_of() { cat "$@" 2>/dev/null | shasum -a 256 | cut -c1-16; }
+# A path keeps the case that the user typed; /bin/realpath gives the case on the disk.
+real_dir() { (cd "$1" 2>/dev/null && { /bin/realpath . 2>/dev/null || pwd; }); }
+# The models of the Ollama server, one on each line. It fails when no server answers, and it never starts Ollama.
+ollama_models() {
+    local url=${OLLAMA_HOST:-127.0.0.1:11434} json
+    case $url in *://*) ;; *) url="http://$url" ;; esac
+    url=${url%/}
+    case ${url#*://} in *:*) ;; *) url="$url:11434" ;; esac
+    json=$(curl -fsS -m 3 "$url/api/tags" 2>/dev/null) || return 1
+    printf '%s' "$json" | grep -oE '"name" *: *"[^"]*"' | sed -E 's/^"name" *: *"//; s/"$//' || true
+}
 state_get() { [ -f "$STATE/state.txt" ] && awk -v k="$1" '$1 == k { v = $2 } END { print v }' "$STATE/state.txt"; }
 state_set() {
     mkdir -p "$STATE"
@@ -222,8 +233,10 @@ status_of() {
         merge) merge_status "$src" "$dst" ;;
         ollama)
             command -v ollama >/dev/null 2>&1 || { printf 'no-command'; return; }
+            ollama_models > "$TMP/models" || { printf 'not-running'; return; }
+            grep -q . "$TMP/models" || { printf 'no-model'; return; }
             cur=$(plain_text "$src" | hash_of)
-            if [ "$(state_get "ollama:$dst")" = "$cur" ] && ollama show "$dst" --modelfile >/dev/null 2>&1; then printf 'same'; else printf 'new'; fi ;;
+            if [ "$(state_get "ollama:$dst")" = "$cur" ] && grep -qxE "$dst(:latest)?" "$TMP/models"; then printf 'same'; else printf 'new'; fi ;;
         manual)
             cur=$(plain_text "$src" | hash_of)
             [ "$(state_get "manual:$id")" = "$cur" ] && printf 'same' || printf 'steps' ;;
@@ -298,7 +311,7 @@ apply_ollama() {
     local src=$1 model=$2 n choice base
     plain_text "$src" > "$TMP/text"
     if grep -qF '"""' "$TMP/text"; then say "  Ollama: the text has \"\"\". The script does not make the model."; return 1; fi
-    ollama list 2>/dev/null | tail -n +2 | awk '{ print $1 }' > "$TMP/models"
+    ollama_models > "$TMP/models" || { say "  Ollama does not run now. Open Ollama, then run this script again."; return 1; }
     n=$(grep -c . "$TMP/models")
     if [ "$n" = 0 ]; then say "  Ollama has no model. Run \`ollama pull <model>\`, then run this script again."; return 1; fi
     say "  The models of Ollama:"; awk '{ printf "    %d. %s\n", NR, $0 }' "$TMP/models"
@@ -368,7 +381,7 @@ hook_plan() {
 main() {
     set -u -o pipefail
     ARGS=("$@")
-    HERE=$(cd "$(dirname "$0")" && pwd)
+    HERE=$(real_dir "$(dirname "$0")")
     STATE="$HOME/.copilot-pack"
     BACKUP="$STATE/backup/$(date +%Y-%m-%d-%H%M%S)"
     APPS_DIRS=${COPILOT_PACK_APPS:-/Applications:$HOME/Applications}
@@ -377,7 +390,7 @@ main() {
     while [ $# -gt 0 ]; do
         case $1 in
             --check) check=1 ;;
-            --with) [ $# -ge 2 ] || die "--with needs a folder"; WITH=$(cd "$2" 2>/dev/null && pwd) || die "no folder $2"; shift ;;
+            --with) [ $# -ge 2 ] || die "--with needs a folder"; WITH=$(real_dir "$2") || die "no folder $2"; shift ;;
             --pulled) pulled=1 ;;
             -h|--help) usage; return 0 ;;
             *) die "unknown option $1 (see --help)" ;;
@@ -410,11 +423,13 @@ main() {
             broken) say "          The copilot-pack lines in it are not complete. The script does not change it." ;;
             unreadable) say "          The script cannot read it as JSON. Add the settings of $(show "$src") by hand." ;;
             no-command) say "          The command ollama is not in PATH." ;;
+            not-running) say "          Ollama does not run. Open Ollama, then run this script again." ;;
+            no-model) say "          Ollama has no model. Run \`ollama pull <model>\`, then run this script again." ;;
         esac
         case $dst in "${CODEX_HOME:-$HOME/.codex}/AGENTS.md")
             [ -s "${dst%AGENTS.md}AGENTS.override.md" ] && say "          Codex reads $(show "${dst%AGENTS.md}AGENTS.override.md"), not this file. The script does not change it." ;;
         esac
-        case $st in same|keep|broken|unreadable|no-command) ;; *) printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$kind" "$program" "$src" "$dst" "$steps" >> "$TMP/todo"; n=$((n + 1)) ;; esac
+        case $st in same|keep|broken|unreadable|no-command|not-running|no-model) ;; *) printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$kind" "$program" "$src" "$dst" "$steps" >> "$TMP/todo"; n=$((n + 1)) ;; esac
     done 3< "$TMP/actions"
     if hook_plan; then
         say "  new     $(show "$HOOK") (after a git pull in a terminal, it runs this script)"
