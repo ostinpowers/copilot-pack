@@ -1,23 +1,29 @@
 #!/bin/bash
 # Sets the AI programs of this Mac with the files of this repository (programs.tsv).
 #
-#   ./install.sh [--check] [--with <folder>]
+#   ./install.sh [--check] [--with <folder>] [--only <item>]
 #
 # Each run first does `git pull --ff-only`, then shows the plan, and it changes files only after
 # a yes. --check shows the plan and changes nothing. --with <folder> gives files that replace the
-# general files: <folder>/instructions/<id>/ (one file) and <folder>/skills/<name>/.
+# general files: <folder>/instructions/<id>/ (one file), <folder>/skills/<name>/ and
+# <folder>/settings/<id>/settings.json or mcp-config.json. --only <item> sets only the rows of
+# programs.tsv with that item (for example settings), and it does not write the hook.
+# A merge adds only the settings that a file does not have. A setting with a different value
+# stays, and the plan shows it as "differs".
 # A changed file goes first to ~/.copilot-pack/backup/<date-time>/.
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
 say() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 show() { case $1 in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+short() { local s=$1; [ ${#s} -le 60 ] || s="${s:0:57}..."; printf '%s' "$s"; }
 
 START='<!-- copilot-pack start -->'
 END='<!-- copilot-pack end -->'
 MARK='# copilot-pack: install.sh wrote this hook.'
 
-# Reads a JSON file with comments: "valid" or "keys [object]" (the names in it).
+# Reads a JSON file with comments: "valid", "keys [object]" (the names in it), or "values [object]"
+# (each name, a tab, and its value as JSON with its names in sequence).
 JSONC_JS='function run(argv) {
   var mode = argv[0], path = argv[1], key = argv[2] || "";
   var s = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
@@ -33,6 +39,15 @@ JSONC_JS='function run(argv) {
   }
   var o = JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
   if (o === null || typeof o !== "object" || Array.isArray(o)) throw new Error("not an object");
+  if (mode === "values") {
+    if (key) o = (o[key] && typeof o[key] === "object") ? o[key] : {};
+    var canon = function (v) {
+      if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+      if (v !== null && typeof v === "object") return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + canon(v[k]); }).join(",") + "}";
+      return JSON.stringify(v);
+    };
+    return Object.keys(o).map(function (k) { return k + "\t" + canon(o[k]); }).join("\n");
+  }
   if (mode === "keys") {
     if (key) o = (o[key] && typeof o[key] === "object") ? o[key] : {};
     return Object.keys(o).join("\n");
@@ -127,12 +142,17 @@ plan_actions() {
     local os id program app cmd item from to mode src dst name e seen=""
     while IFS=$'\t' read -r os id program app cmd item from to mode _; do
         [ "$os" = mac ] || continue
+        [ -z "$ONLY" ] || [ "$item" = "$ONLY" ] || continue
         found_program "$app" "$cmd" || continue
         src="$HERE/$from"
         if [ "$item" = text ] && [ -n "$WITH" ] && [ -d "$WITH/instructions/$id" ]; then
             e=$(find "$WITH/instructions/$id" -maxdepth 1 -type f ! -name '.*' | head -2)
             [ "$(printf '%s\n' "$e" | grep -c .)" = 1 ] && src=$e
         fi
+        case $item in settings|mcp)
+            name=$(basename "$from")
+            [ -n "$WITH" ] && [ -f "$WITH/settings/$id/$name" ] && src="$WITH/settings/$id/$name" ;;
+        esac
         case $mode in
             each)
                 dst=$(expand "$to")
@@ -214,6 +234,23 @@ merge_status() {
     miss=$(missing_units "$tpl" "$dst" "$sub") || { printf 'unreadable'; return; }
     [ -z "$miss" ] && { printf 'same'; return; }
     printf 'add %s' "$(printf '%s\n' "$miss" | paste -sd, - | sed 's/,/, /g')"
+}
+
+# The settings that the file has with a value that is not the value of the template.
+merge_differs() {
+    local tpl=$1 dst=$2 sub="" k v w n=0
+    [ -s "$dst" ] || return 0
+    case $tpl in */mcp-config.json) sub=mcpServers ;; esac
+    jsonc values "$tpl" $sub > "$TMP/want" || return 0
+    jsonc values "$dst" $sub > "$TMP/have" || return 0
+    while IFS=$'\t' read -r k v; do
+        [ -n "$k" ] || continue
+        w=$(awk -F'\t' -v k="$k" '$1 == k { print $2; exit }' "$TMP/have")
+        { [ -n "$w" ] && [ "$w" != "$v" ]; } || continue
+        say "          differs $k: yours $(short "$w"), the template $(short "$v")"
+        n=$((n + 1))
+    done < "$TMP/want"
+    [ $n = 0 ] || say "          The script does not change these values. To use the value of the template, change it by hand."
 }
 
 status_of() {
@@ -387,10 +424,15 @@ main() {
     APPS_DIRS=${COPILOT_PACK_APPS:-/Applications:$HOME/Applications}
     local check=0 pulled=0 ans kind program src dst steps st n=0 failed=0 id
     WITH=""
+    ONLY=""
     while [ $# -gt 0 ]; do
         case $1 in
             --check) check=1 ;;
             --with) [ $# -ge 2 ] || die "--with needs a folder"; WITH=$(real_dir "$2") || die "no folder $2"; shift ;;
+            --only)
+                [ $# -ge 2 ] || die "--only needs an item"
+                case $2 in text|skills|agents|hook|settings|mcp) ONLY=$2 ;; *) die "unknown item $2: text, skills, agents, hook, settings or mcp" ;; esac
+                shift ;;
             --pulled) pulled=1 ;;
             -h|--help) usage; return 0 ;;
             *) die "unknown option $1 (see --help)" ;;
@@ -429,9 +471,10 @@ main() {
         case $dst in "${CODEX_HOME:-$HOME/.codex}/AGENTS.md")
             [ -s "${dst%AGENTS.md}AGENTS.override.md" ] && say "          Codex reads $(show "${dst%AGENTS.md}AGENTS.override.md"), not this file. The script does not change it." ;;
         esac
+        [ "$kind" = merge ] && [ "$st" != unreadable ] && merge_differs "$src" "$dst"
         case $st in same|keep|broken|unreadable|no-command|not-running|no-model) ;; *) printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$kind" "$program" "$src" "$dst" "$steps" >> "$TMP/todo"; n=$((n + 1)) ;; esac
     done 3< "$TMP/actions"
-    if hook_plan; then
+    if [ -z "$ONLY" ] && hook_plan; then
         say "  new     $(show "$HOOK") (after a git pull in a terminal, it runs this script)"
         [ $check = 1 ] || { n=$((n + 1)); echo hook >> "$TMP/todo"; }
     fi
@@ -456,7 +499,7 @@ main() {
         esac
     done 3< "$TMP/todo"
     [ -d "$BACKUP" ] && say "The backup of the changed files is in $(show "$BACKUP")."
-    say "For a project: open it, and give the first prompt of $(show "$HERE")/PROMPT.md to the agent."
+    [ -n "$ONLY" ] || say "For a project: open it, and give the first prompt of $(show "$HERE")/PROMPT.md to the agent."
     return $failed
 }
 

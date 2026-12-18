@@ -83,7 +83,9 @@ that it finds:
 - **VS Code:** in ~/.copilot, it puts links to the instruction file, the
   skills, the agents and the hook. It adds the settings of
   templates/user/settings.json and templates/user/mcp-config.json that your
-  files do not have. Your lines and your comments stay.
+  files do not have. Your lines and your comments stay. The script does not
+  change a setting that you have. If its value is different, the plan shows
+  it as `differs`, with the 2 values.
 - **Claude Code, Codex, Gemini CLI and Antigravity:** the script writes the
   text of the instruction file in CLAUDE.md, AGENTS.md or GEMINI.md. It
   writes it between the lines `<!-- copilot-pack start -->` and
@@ -117,7 +119,13 @@ hook shows the changed files and the plan. Then it waits for your yes. If
 `--with <folder>` gives your own files. A file in
 `<folder>/instructions/<id>/` replaces the instruction file for that
 program, and `<folder>/skills/<name>/` replaces the skill with the same
-name. The column `id` of programs.tsv gives the names of the programs.
+name. `<folder>/settings/<id>/settings.json` or `mcp-config.json` replaces
+the template of those settings. The column `id` of programs.tsv gives the
+names of the programs.
+
+`--only <item>` sets only the rows of programs.tsv with that item, for
+example `./install.sh --only settings`. Then the script does not write the
+hook.
 
 On Linux, the script stops. In WSL, it tells you to use install.ps1 in
 PowerShell. At this time, this repository has no install.ps1. On Windows,
